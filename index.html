@@ -850,12 +850,12 @@ try{
 }catch{memoryOnly=true;warning()}
 window.addEventListener('storage',ev=>{if(ev.key===key||ev.key===null){stale=true;warning()}});
 function persist(dest=key){
- if(stale||memoryOnly)return;
- try{localStorage.setItem(dest,JSON.stringify(dest===key?db:drafts))}
- catch{memoryOnly=true;warning()}
+ if(stale||memoryOnly)return false;
+ try{localStorage.setItem(dest,JSON.stringify(dest===key?db:drafts));return true}
+ catch{memoryOnly=true;warning();return false}
 }
 function log(e,message){
- e.logs.unshift({when:M.now().replace('T',' '),message});e.logs=e.logs.slice(0,80);persist();
+ e.logs.unshift({when:M.now().replace('T',' '),message});e.logs=e.logs.slice(0,80);return persist();
 }
 function toast(txt){
  const n=$('#toast');n.textContent=txt;n.hidden=false;
@@ -1164,7 +1164,13 @@ function startEdit(e,g,i){
  editor={e,g,i,r,p,id,d,selected:-1,history:[]};
  drawEditor();
 }
-function keepDraft(){drafts[editor.id]=editor.d;persist(draftKey)}
+function keepDraft(){
+ drafts[editor.id]=editor.d;
+ if(!persist(draftKey)){
+  const hint=$('.draftmsg');
+  if(hint)hint.textContent='草稿未写入本机，请勿刷新或关闭页面。';
+ }
+}
 function drawEditor(){
  const {e,r,p,d,id}=editor;
  const manual=`<div class="fields">${array(r.rounds,i=>field('sum'+i,'第 '+(i+1)+' 轮',`type="text" inputmode="numeric" autocomplete="off" pattern="[0-9]*" maxlength="4" placeholder="0 – ${r.arrows*10}"`,d.values[i]))}</div><p class="hint">每轮 ${r.arrows} 箭，最高 ${r.arrows*10} 环。${p.score?.shots?'按总环保存会替换原逐箭明细。':''}</p>`;
@@ -1213,7 +1219,11 @@ function saveScore(){
  if(!canScore(e,g))return error('该项目现在无法记分。');
  const next=d.mode?M.fromArrows(d.shots,r.arrows,r.rounds):M.fromValues(d.values,r.arrows,r.rounds);
  p.score=next;
- delete drafts[id];persist(draftKey);log(e,r.title+' · '+p.name+'　'+next.values.join(' + ')+' 环');
+ // 先写入正式成绩，失败时保留本机草稿。
+ const saved=log(e,r.title+' · '+p.name+'　'+next.values.join(' + ')+' 环');
+ if(!saved)return done('成绩仅在本页有效，请在刷新前导出赛事备份');
+ delete drafts[id];
+ if(!persist(draftKey))return done('成绩已保存，旧草稿未清除，请核对后再编辑');
  done('已保存 '+p.name+' 的成绩，排名已更新');
 }
 function docText(e,n){
